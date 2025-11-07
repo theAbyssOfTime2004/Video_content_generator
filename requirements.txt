@@ -1,18 +1,114 @@
-openai-whisper
-update
-ffmpeg-python
-moviepy==2.0.0.dev2
-imageio
+# ===================================
+# CORE DEPENDENCIES
+# ===================================
+python-dotenv==1.0.0
+pydantic==1.10.13
+
+# ===================================
+# WEB FRAMEWORKS
+# ===================================
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+streamlit==1.28.1
+python-multipart==0.0.6
+websockets==12.0
+
+# ===================================
+# AI/ML LIBRARIES
+# ===================================
+openai-whisper==20231117
+langchain==0.1.0
+langchain-core==0.1.10
+langchain-groq==0.0.1
+langchain-community==0.0.13
+
+# ===================================
+# VIDEO/AUDIO PROCESSING
+# ===================================
+moviepy==1.0.3
+ffmpeg-python==0.2.0
+imageio==2.33.0
+imageio-ffmpeg==0.4.9
+pydub==0.25.1
+yt-dlp==2023.12.30
+
+# ===================================
+# TEXT-TO-SPEECH
+# ===================================
+gTTS==2.5.0
+
+# ===================================
+# PDF PROCESSING
+# ===================================
+pypdf==3.17.1
 pysrt==1.1.2
-gTTS
-pydub
-langchain_core
-langchain_groq
-langchain_community
-pypdf
-yt_dlp
-fastapi
-streamlit
-python-multipart
-uvicorn
-datetime 
+
+# ===================================
+# DATABASE & ORM
+# ===================================
+sqlalchemy==2.0.23
+alembic==1.12.1
+psycopg2-binary==2.9.9
+asyncpg==0.29.0
+
+# ===================================
+# CACHING & QUEUE
+# ===================================
+redis==5.0.1
+celery==5.3.4
+flower==2.0.1
+
+# ===================================
+# STORAGE (MinIO - S3 Compatible)
+# ===================================
+minio==7.2.0
+boto3==1.34.10
+
+# ===================================
+# LOGGING & MONITORING
+# ===================================
+loguru==0.7.2
+prometheus-client==0.19.0
+prometheus-fastapi-instrumentator==6.1.0
+
+# ===================================
+# HTTP CLIENTS
+# ===================================
+httpx==0.25.2
+requests==2.31.0
+aiohttp==3.9.1
+
+# ===================================
+# UTILITIES
+# ===================================
+python-magic==0.4.27
+filetype==1.2.0
+tenacity==8.2.3
+
+# ===================================
+# TESTING
+# ===================================
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+pytest-mock==3.12.0
+
+# ===================================
+# CODE QUALITY
+# ===================================
+black==23.12.1
+flake8==6.1.0
+mypy==1.7.1
+isort==5.13.2
+
+# ===================================
+# SECURITY
+# ===================================
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+
+# ===================================
+# OTHER
+# ===================================
+python-dateutil==2.8.2
+pytz==2023.3

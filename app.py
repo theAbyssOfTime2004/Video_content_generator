@@ -1,187 +1,342 @@
+"""
+Streamlit Frontend - Brainrot Video Generator
+Modern UI with progress tracking and customization options
+"""
 import streamlit as st
-import yt_dlp
-import random
-import re
-import os
-import whisper
 import requests
-from gtts import gTTS
-from pydub import AudioSegment
-from moviepy.editor import VideoFileClip, AudioFileClip, CompositeVideoClip, TextClip
-from langchain_community.document_loaders import PyPDFLoader
-from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_groq import ChatGroq
-from langchain.chains import LLMChain
-from langchain_core.prompts import PromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from datetime import timedelta
-def get_random_video_from_playlist(playlist_url):
-    ydl_opts = {
-        'quiet': True,
-        'extract_flat': True,
+import time
+from typing import Optional
+from datetime import datetime
+
+# Configure page
+st.set_page_config(
+    page_title="Brainrot Video Generator",
+    page_icon="🎬",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# API configuration
+API_URL = "http://localhost:8000"  # Will be overridden by env var in Docker
+
+# Custom CSS
+st.markdown("""
+<style>
+    .main-header {
+        font-size: 3rem;
+        font-weight: bold;
+        text-align: center;
+        margin-bottom: 2rem;
+        background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
     }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(playlist_url, download=False)
-    video_urls = [entry["url"] for entry in info["entries"] if "url" in entry]
-    return random.choice(video_urls) if video_urls else None
-
-def download_video_clip(url, output_path="video.mp4", duration=50):
-    ydl_opts = {
-        'format': 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]',
-        'outtmpl': output_path,
-        'download_sections': [f"*0-{duration}"],
+    .success-box {
+        padding: 1rem;
+        border-radius: 0.5rem;
+        background-color: #d4edda;
+        border: 1px solid #c3e6cb;
+        color: #155724;
     }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([url])
-    return output_path
-
-def preprocess_text(text):
-    text = text.lower()
-    text = ' '.join(text.split())
-    text = re.sub(r'[^\w\s]', '', text)
-    return text
-
-def generate_brainrot_text(text):
-    prompt = PromptTemplate(
-        input_variables=["text"],
-        template=(
-            "Transform the following text into a meme-filled brainrot version in **English only**. "
-            "Strictly avoid Vietnamese words, names, or phrases. If any non-English words appear, replace them with relevant English equivalents. "
-            "Keep it short, chaotic, but still understandable. "
-            "Make it exaggerated and full of meme energy, using words like 'skibidi', 'mango', 'pizza', 'rizz', 'blox fruit', 'fortnite', 'sheeeesh', "
-            "'oi oi oi', 'baka', 'gyat', 'what the hellll', and other fun slang. "
-            "It **does not need to include all content**, but it must be **funny, short, and purely in English**. "
-            "Do not use punctuation or special symbols. "
-            "Do **not** say Here is the transformed text"
-            "**Return only the transformed text, nothing else.** "
-            "Here is the text to transform: {text}"
-        ),
-    )
-    llm = ChatGroq(
-        temperature=0.7,
-        groq_api_key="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",
-        model_name="llama3-70b-8192"
-    )
-    chain = LLMChain(llm=llm, prompt=prompt, output_parser=StrOutputParser())
-    return chain.run({"text": text})
-
-def text_to_speech(text, output_file="output.mp3", playback_speed=1.5):
-    temp_mp3_path = "temp.mp3"
-
-    tts = gTTS(text=text, lang="en", slow=False)
-    tts.save(temp_mp3_path)
-
-    import time
-    while not os.path.exists(temp_mp3_path):
-        time.sleep(0.5)
-
-    print("File exists:", os.path.exists(temp_mp3_path))
-
-    audio = AudioSegment.from_file(temp_mp3_path, format="mp3")
-    modified_audio = audio._spawn(audio.raw_data, overrides={"frame_rate": int(audio.frame_rate * playback_speed)})
-    modified_audio = modified_audio.set_frame_rate(audio.frame_rate)
-
-    modified_audio.export(output_file, format="mp3")
-    return output_file
-
-def process_video(video_path, audio_path, output_video="final_output.mp4"):
-    if not os.path.exists(video_path):
-        raise FileNotFoundError(f"Video file not found: {video_path}")
-    if not os.path.exists(audio_path):
-        raise FileNotFoundError(f"Audio file not found: {audio_path}")
-
-    if os.path.getsize(video_path) == 0:
-        raise ValueError("Downloaded video file is empty.")
-    if os.path.getsize(audio_path) == 0:
-        raise ValueError("Generated audio file is empty.")
-
-    video = VideoFileClip(video_path)
-    audio = AudioFileClip(audio_path)
-
-    min_duration = min(video.duration, audio.duration)
-    if min_duration <= 0:
-        raise ValueError("Invalid video/audio duration.")
-
-    video = video.subclip(0, min_duration)
-    video = video.set_audio(audio)
-
-    video.write_videofile(output_video, codec="libx264", audio_codec="aac")
-
-    return output_video
-
-def generate_srt_from_audio(audio_path, output_srt="output.srt"):
-    if os.path.exists(output_srt):
-        os.remove(output_srt)
-
-    print("Generating subtitles using Whisper...")
-    model = whisper.load_model("base")
-    transcribe = model.transcribe(audio=audio_path, fp16=False)
-    segments = transcribe["segments"]
-
-    with open(output_srt, "a", encoding="utf-8") as f:
-        for seg in segments:
-            start = str(timedelta(seconds=int(seg["start"]))) + ",000"
-            end = str(timedelta(seconds=int(seg["end"]))) + ",000"
-            text = seg["text"].strip()
-            segment_id = seg["id"] + 1
-            f.write(f"{segment_id}\n{start} --> {end}\n{text}\n\n")
-
-    print("Subtitles generated successfully:", output_srt)
-    return output_srt
+    .error-box {
+        padding: 1rem;
+        border-radius: 0.5rem;
+        background-color: #f8d7da;
+        border: 1px solid #f5c6cb;
+        color: #721c24;
+    }
+    .info-box {
+        padding: 1rem;
+        border-radius: 0.5rem;
+        background-color: #d1ecf1;
+        border: 1px solid #bee5eb;
+        color: #0c5460;
+    }
+</style>
+""", unsafe_allow_html=True)
 
 
-def add_subtitles_to_video(video_path, subtitle_path, audio_path, output_video="final_video_with_subs.mp4"):
-    api_url = "https://brainrot-fkem.onrender.com/add_subtitles/"
+def check_api_health() -> bool:
+    """Check if API is healthy"""
+    try:
+        response = requests.get(f"{API_URL}/health", timeout=5)
+        return response.status_code == 200
+    except:
+        return False
 
-    with open(video_path, "rb") as vid, open(subtitle_path, "rb") as sub, open(audio_path, "rb") as aud:
-        files = {
-            "video": vid,
-            "subtitle": sub,
-            "audio": aud
+
+def create_video(pdf_file, user_id, video_duration, playback_speed, max_pages):
+    """Submit video creation request to API"""
+    try:
+        files = {"pdf": pdf_file}
+        data = {
+            "user_id": user_id,
+            "video_duration": video_duration,
+            "playback_speed": playback_speed,
+            "max_pdf_pages": max_pages
         }
-        response = requests.post(api_url, files=files)
 
-    if response.status_code == 200:
-        with open(output_video, "wb") as f:
-            f.write(response.content)  # Lưu video nhận được từ API
-        
-        return output_video
-    else:
-        raise Exception(f"Failed to attach subtitles: {response.text}")
+        response = requests.post(
+            f"{API_URL}/videos/",
+            files=files,
+            data=data,
+            timeout=30
+        )
+
+        if response.status_code == 201:
+            return response.json()
+        else:
+            st.error(f"Error: {response.text}")
+            return None
+
+    except Exception as e:
+        st.error(f"Failed to create video: {str(e)}")
+        return None
 
 
+def get_task_status(task_id: str):
+    """Get Celery task status"""
+    try:
+        response = requests.get(f"{API_URL}/tasks/{task_id}", timeout=5)
+        if response.status_code == 200:
+            return response.json()
+        return None
+    except:
+        return None
 
-st.title("📽️ Video Generator from YouTube & PDF")
-playlist_url = "https://www.youtube.com/playlist?list=PLJVvekmbcMxBCh1Cb997PA2hsrxmxdB6G"
-pdf_file = st.file_uploader("Upload PDF File", type=["pdf"])
 
-temp_pdf_path = "temp.pdf"
+def get_video_details(video_id: str):
+    """Get video details from database"""
+    try:
+        response = requests.get(f"{API_URL}/videos/{video_id}", timeout=5)
+        if response.status_code == 200:
+            return response.json()
+        return None
+    except:
+        return None
 
-if pdf_file:
-    with open(temp_pdf_path, "wb") as f:
-        f.write(pdf_file.read())
-    
-    loader = PyPDFLoader(temp_pdf_path)
-    pages = loader.load()[:10]  # Chỉ lấy 10 trang đầu tiên
-    combined_text = ' '.join(page.page_content for page in pages)
-    
-    cleaned_text = preprocess_text(combined_text)
-    brainrot_text = generate_brainrot_text(cleaned_text)
-    
-    if st.button("Generate Video"):
-        random_video_url = get_random_video_from_playlist(playlist_url)
-        if random_video_url:
-            audio_path = text_to_speech(brainrot_text, "output.mp3", playback_speed=1.5)
-            video_path = download_video_clip(random_video_url, "video.mp4", duration=50)
-            final_video = process_video(video_path, audio_path, "final_output.mp4")
-    
-            # 🎯 Tạo file SRT từ audio bằng Whisper
-            subtitle_path = generate_srt_from_audio(audio_path, "output.srt")
-    
-            # 🚀 Gửi video + sub lên API
-            final_video_with_subs = add_subtitles_to_video(final_video, subtitle_path, audio_path)
-    
-            st.video(final_video_with_subs)
 
-else:
-    st.write("Upload a PDF to proceed!")
+def main():
+    # Header
+    st.markdown('<h1 class="main-header">🎬 Brainrot Video Generator</h1>', unsafe_allow_html=True)
+
+    # Check API health
+    if not check_api_health():
+        st.error("⚠️ API server is not responding. Please make sure the backend is running.")
+        st.info("Run: `python api.py` or use Docker Compose")
+        st.stop()
+
+    # Sidebar configuration
+    st.sidebar.header("⚙️ Configuration")
+
+    # User ID (optional)
+    user_id = st.sidebar.text_input(
+        "User ID (optional)",
+        placeholder="your-user-id",
+        help="Optional identifier for tracking your videos"
+    )
+
+    st.sidebar.markdown("---")
+    st.sidebar.subheader("Video Settings")
+
+    # Video duration
+    video_duration = st.sidebar.slider(
+        "Video Duration (seconds)",
+        min_value=10,
+        max_value=120,
+        value=50,
+        step=5,
+        help="Length of the background video"
+    )
+
+    # Audio playback speed
+    playback_speed = st.sidebar.slider(
+        "Audio Playback Speed",
+        min_value=0.5,
+        max_value=2.0,
+        value=1.5,
+        step=0.1,
+        help="Speed multiplier for the audio (1.0 = normal, 1.5 = faster)"
+    )
+
+    # Max PDF pages
+    max_pages = st.sidebar.slider(
+        "Max PDF Pages to Process",
+        min_value=1,
+        max_value=50,
+        value=10,
+        step=1,
+        help="Maximum number of pages to extract from PDF"
+    )
+
+    st.sidebar.markdown("---")
+
+    # Show current settings
+    with st.sidebar.expander("📋 Current Settings"):
+        st.write(f"**Video Duration:** {video_duration}s")
+        st.write(f"**Playback Speed:** {playback_speed}x")
+        st.write(f"**Max Pages:** {max_pages}")
+
+    # Main content
+    col1, col2 = st.columns([2, 1])
+
+    with col1:
+        st.subheader("📄 Upload PDF")
+        st.info("Upload a PDF file to transform it into a brainrot-style video!")
+
+        pdf_file = st.file_uploader(
+            "Choose a PDF file",
+            type=["pdf"],
+            help="Maximum file size: 50MB"
+        )
+
+        if pdf_file:
+            st.success(f"✅ File uploaded: {pdf_file.name} ({pdf_file.size / 1024 / 1024:.2f} MB)")
+
+            if st.button("🚀 Generate Video", type="primary", use_container_width=True):
+                with st.spinner("Submitting request..."):
+                    video_data = create_video(
+                        pdf_file,
+                        user_id or None,
+                        video_duration,
+                        playback_speed,
+                        max_pages
+                    )
+
+                if video_data:
+                    st.session_state.video_id = video_data["id"]
+                    st.session_state.task_id = video_data.get("celery_task_id")
+                    st.session_state.video_created_at = datetime.now()
+                    st.rerun()
+
+    with col2:
+        st.subheader("ℹ️ How It Works")
+        st.markdown("""
+        1. **Upload** your PDF file
+        2. **Extract** text from PDF
+        3. **Transform** to brainrot style
+        4. **Generate** audio narration
+        5. **Download** random video
+        6. **Create** subtitles
+        7. **Combine** everything!
+        """)
+
+    # Progress tracking
+    if "video_id" in st.session_state and "task_id" in st.session_state:
+        st.markdown("---")
+        st.subheader("🔄 Processing Status")
+
+        # Create placeholders
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+        metrics_cols = st.columns(4)
+
+        # Poll for status
+        max_polls = 600  # 10 minutes
+        poll_count = 0
+
+        while poll_count < max_polls:
+            task_status = get_task_status(st.session_state.task_id)
+            video_details = get_video_details(st.session_state.video_id)
+
+            if task_status:
+                status = task_status.get("status", "UNKNOWN")
+                progress = task_status.get("progress", 0)
+                current_step = task_status.get("current_step", "Processing...")
+
+                # Update progress
+                progress_bar.progress(progress / 100)
+                status_text.info(f"**Status:** {status} | **Step:** {current_step}")
+
+                # Update metrics
+                if video_details:
+                    with metrics_cols[0]:
+                        st.metric("Status", video_details.get("status", "unknown"))
+
+                    with metrics_cols[1]:
+                        created = video_details.get("created_at", "")
+                        if created:
+                            created_time = datetime.fromisoformat(created.replace("Z", ""))
+                            elapsed = (datetime.now() - created_time).total_seconds()
+                            st.metric("Elapsed", f"{elapsed:.0f}s")
+
+                    with metrics_cols[2]:
+                        st.metric("Progress", f"{progress}%")
+
+                    with metrics_cols[3]:
+                        pages = video_details.get("max_pdf_pages", 0)
+                        st.metric("PDF Pages", pages)
+
+                # Check if completed
+                if status == "SUCCESS":
+                    progress_bar.progress(100)
+                    st.balloons()
+
+                    st.markdown('<div class="success-box">', unsafe_allow_html=True)
+                    st.success("✅ Video generated successfully!")
+                    st.markdown('</div>', unsafe_allow_html=True)
+
+                    # Show video details
+                    if video_details:
+                        processing_time = video_details.get("processing_time_seconds")
+                        if processing_time:
+                            st.info(f"⏱️ Processing completed in {processing_time:.2f} seconds")
+
+                        # Video URL
+                        video_url = video_details.get("final_video_url")
+                        if video_url:
+                            st.subheader("🎥 Your Video")
+                            st.video(video_url)
+
+                            st.download_button(
+                                label="⬇️ Download Video",
+                                data=requests.get(video_url).content,
+                                file_name=f"brainrot_{st.session_state.video_id}.mp4",
+                                mime="video/mp4"
+                            )
+
+                            # Show brainrot text
+                            brainrot_text = video_details.get("brainrot_text")
+                            if brainrot_text:
+                                with st.expander("📝 Generated Brainrot Text"):
+                                    st.text_area("", brainrot_text, height=150, disabled=True)
+
+                    # Clear session state
+                    if st.button("✨ Generate Another Video"):
+                        del st.session_state.video_id
+                        del st.session_state.task_id
+                        st.rerun()
+
+                    break
+
+                elif status == "FAILURE":
+                    st.markdown('<div class="error-box">', unsafe_allow_html=True)
+                    st.error(f"❌ Processing failed: {task_status.get('error', 'Unknown error')}")
+                    st.markdown('</div>', unsafe_allow_html=True)
+
+                    if st.button("🔄 Try Again"):
+                        del st.session_state.video_id
+                        del st.session_state.task_id
+                        st.rerun()
+
+                    break
+
+            # Wait before next poll
+            time.sleep(2)
+            poll_count += 1
+
+        if poll_count >= max_polls:
+            st.warning("⏰ Processing timeout. Please check video status later.")
+
+    # Footer
+    st.markdown("---")
+    st.markdown("""
+    <div style='text-align: center; color: #666;'>
+        <p>Made with ❤️ using Streamlit, FastAPI, and AI</p>
+        <p>Powered by Groq LLM, Whisper AI, and Google TTS</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+
+if __name__ == "__main__":
+    main()
